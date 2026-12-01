@@ -11,8 +11,9 @@ class VelocityField:
 
     Wraps an xarray Dataset holding u and v components on a regular
     lon/lat (or x/y) grid, optionally with a time dimension. Interpolation
-    is linear in every dimension. Points outside the grid, or over missing
-    data (land), sample as NaN.
+    is linear in every dimension. Missing data (land) is treated as zero
+    velocity, so currents taper to zero across the coastal cell. Points
+    outside the grid sample as NaN.
 
     Extra dimensions of length one (e.g. a single depth level) are
     squeezed; a longer extra dimension is an error asking for a selection,
@@ -57,7 +58,10 @@ class VelocityField:
         U = self._component(ds, u, dims)
         V = self._component(ds, v, dims)
 
-        # RegularGridInterpolator needs ascending axes.
+        # Ascending axes keep window checks and seed ordering simple.
+        if not self.steady and self.t[0] > self.t[-1]:
+            self.t = self.t[::-1]
+            U, V = U[::-1], V[::-1]
         if self.lat[0] > self.lat[-1]:
             self.lat = self.lat[::-1]
             U, V = U[..., ::-1, :], V[..., ::-1, :]
@@ -65,12 +69,25 @@ class VelocityField:
             self.lon = self.lon[::-1]
             U, V = U[..., ::-1], V[..., ::-1]
 
+        # Missing values become zero velocity before interpolation: a NaN
+        # corner would otherwise poison every point in its cell, including
+        # the ocean node beside it.
+        missing = np.isnan(U) | np.isnan(V)
+        U = np.where(missing, 0.0, U)
+        V = np.where(missing, 0.0, V)
+        # A cell is land if it is missing at every time.
+        land = missing if self.steady else missing.all(axis=0)
+
         grid = (self.lat, self.lon) if self.steady else (self.t, self.lat, self.lon)
         self._u = RegularGridInterpolator(
             grid, U, method="linear", bounds_error=False, fill_value=np.nan
         )
         self._v = RegularGridInterpolator(
             grid, V, method="linear", bounds_error=False, fill_value=np.nan
+        )
+        self._land = RegularGridInterpolator(
+            (self.lat, self.lon), land.astype(float), method="nearest",
+            bounds_error=False, fill_value=1.0,
         )
 
     @staticmethod
@@ -120,6 +137,11 @@ class VelocityField:
                 "covered by the velocity data, which spans "
                 f"[{self.describe_time(self.t[0])}, {self.describe_time(self.t[-1])}]"
             )
+
+    def is_water(self, lon_pts, lat_pts):
+        """True where a point lies on the grid and its nearest node is not land."""
+        pts = np.column_stack([np.ravel(lat_pts), np.ravel(lon_pts)])
+        return (self._land(pts) == 0).reshape(np.shape(lon_pts))
 
     def __call__(self, t, lon_pts, lat_pts):
         """Velocities at points, at internal time t (seconds). NaN off-grid."""

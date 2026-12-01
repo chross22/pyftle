@@ -1,6 +1,7 @@
 """Particle advection through a gridded velocity field."""
 
 import datetime
+import numbers
 
 import numpy as np
 
@@ -15,19 +16,26 @@ def duration_seconds(duration):
         seconds = float(duration / np.timedelta64(1, "s"))
     elif isinstance(duration, datetime.timedelta):
         seconds = duration.total_seconds()
-    elif isinstance(duration, (int, float)) and not isinstance(duration, bool):
+    elif isinstance(duration, numbers.Real) and not isinstance(duration, (bool, np.bool_)):
         seconds = float(duration)
     else:
         raise TypeError(
             f"duration must be seconds or a timedelta, got {type(duration).__name__}"
         )
-    if not seconds > 0:
-        raise ValueError(f"duration must be positive, got {seconds}")
+    if not (np.isfinite(seconds) and seconds > 0):
+        raise ValueError(f"duration must be positive and finite, got {seconds}")
     return seconds
 
 
+def check_nsteps(nsteps):
+    """Refuse a step count that is not a positive integer."""
+    if isinstance(nsteps, (bool, np.bool_)) or not isinstance(nsteps, numbers.Integral) or nsteps < 1:
+        raise ValueError(f"nsteps must be a positive integer, got {nsteps!r}")
+    return int(nsteps)
+
+
 def _tendencies(field, t, x, y):
-    """Position tendencies in grid units per second; frozen over missing data."""
+    """Position tendencies in grid units per second; zero off the grid."""
     u, v = field(t, x, y)
     u = np.nan_to_num(u, nan=0.0)
     v = np.nan_to_num(v, nan=0.0)
@@ -42,10 +50,12 @@ def integrate(field, lon0, lat0, t_start, signed_duration, nsteps):
 
     Positions are advanced from t_start over signed_duration (negative for
     backward trajectories) in nsteps equal steps. Particles that leave the
-    grid, or sit over missing data, hold their position (zero velocity).
+    grid hold their position; over land the velocity is zero.
     """
-    x = np.asarray(lon0, dtype=float).ravel().copy()
-    y = np.asarray(lat0, dtype=float).ravel().copy()
+    lon0, lat0 = np.broadcast_arrays(np.asarray(lon0, dtype=float),
+                                     np.asarray(lat0, dtype=float))
+    x = lon0.ravel().copy()
+    y = lat0.ravel().copy()
     dt = signed_duration / nsteps
     for i in range(nsteps):
         t = t_start + i * dt
@@ -75,7 +85,8 @@ def advect(
 ):
     """Advect particles through the velocity field in ds.
 
-    Returns the final (lon, lat) positions, same shape as the inputs.
+    Returns the final (lon, lat) positions, with lon0 and lat0 broadcast
+    against each other.
     ``duration`` is in seconds or a timedelta; ``direction`` is "forward"
     or "backward". ``t0`` is the release time, required when the dataset
     has a time dimension.
@@ -86,6 +97,7 @@ def advect(
     if not field.steady and t0 is None:
         raise ValueError("t0 is required when the dataset has a time dimension")
     seconds = duration_seconds(duration)
+    nsteps = check_nsteps(nsteps)
     signed = seconds if direction == "forward" else -seconds
     t_start = field.seconds(t0)
     field.check_window(t_start, t_start + signed)

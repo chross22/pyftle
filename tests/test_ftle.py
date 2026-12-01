@@ -115,3 +115,29 @@ def test_extra_depth_dimension_must_be_selected():
     with pytest.raises(ValueError, match="depth.*select a single level"):
         pyftle.ftle(ds, duration=1.0, u="u", v="v", lon="x", lat="y",
                     coords="xy")
+
+
+def test_land_and_off_grid_seeds_are_nan():
+    lon = np.linspace(-70, -60, 41)
+    lat = np.linspace(40, 45, 21)
+    U = np.full((21, 41), 0.1)
+    U[:, 30:] = np.nan
+    ds = xr.Dataset(
+        {"uo": (("latitude", "longitude"), U),
+         "vo": (("latitude", "longitude"), np.where(np.isnan(U), np.nan, 0.0))},
+        coords={"longitude": lon, "latitude": lat},
+    )
+    f = pyftle.ftle(ds, duration=86400)
+    assert np.isnan(f.values[:, 30:]).all()
+    assert np.isfinite(f.values[:, :30]).all()
+
+    seeds = np.linspace(-75, -71, 5)  # entirely west of the grid
+    g = pyftle.ftle(ds, duration=86400, seed_lon=seeds)
+    assert np.isnan(g.values).all()
+
+
+def test_non_monotonic_seeds_are_refused():
+    ds = steady_xy(lambda X, Y: X, lambda X, Y: -Y)
+    with pytest.raises(ValueError, match="monotonic"):
+        pyftle.ftle(ds, duration=1.0, u="u", v="v", lon="x", lat="y",
+                    coords="xy", seed_lon=[0.0, 0.1, 0.1, 0.2])

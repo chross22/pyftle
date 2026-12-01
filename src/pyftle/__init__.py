@@ -17,4 +17,4 @@ from .ftle import ftle
 from .ridges import lcs_mask
 
 __all__ = ["ftle", "advect", "lcs_mask"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

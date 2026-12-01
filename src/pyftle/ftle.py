@@ -4,7 +4,7 @@ import numpy as np
 import xarray as xr
 
 from ._field import VelocityField
-from .advect import duration_seconds, integrate
+from .advect import check_nsteps, duration_seconds, integrate
 
 
 def ftle(
@@ -37,7 +37,7 @@ def ftle(
 
     For ``coords="lonlat"``, velocities are m/s and displacement gradients
     are metric-corrected by cos(latitude); the FTLE is per second either way.
-    Returns an xarray.DataArray with the seed grid as coordinates.
+    Seeds on land or outside the velocity grid are NaN. Returns an xarray.DataArray with the seed grid as coordinates.
     """
     if direction not in ("forward", "backward"):
         raise ValueError(f"direction must be 'forward' or 'backward', got {direction!r}")
@@ -46,6 +46,7 @@ def ftle(
         raise ValueError("t0 is required when the dataset has a time dimension")
 
     seconds = duration_seconds(duration)
+    nsteps = check_nsteps(nsteps)
     signed = seconds if direction == "forward" else -seconds
     t_start = field.seconds(t0)
     field.check_window(t_start, t_start + signed)
@@ -56,6 +57,10 @@ def ftle(
         raise ValueError("seed_lon and seed_lat must be one-dimensional")
     if len(seed_lon) < 2 or len(seed_lat) < 2:
         raise ValueError("the seed grid needs at least 2 points per axis")
+    for name, axis in (("seed_lon", seed_lon), ("seed_lat", seed_lat)):
+        steps = np.diff(axis)
+        if not (np.all(steps > 0) or np.all(steps < 0)):
+            raise ValueError(f"{name} must be strictly monotonic")
 
     X0, Y0 = np.meshgrid(seed_lon, seed_lat)
     Xf, Yf = integrate(field, X0, Y0, t_start, signed, nsteps)
@@ -86,6 +91,8 @@ def ftle(
 
     with np.errstate(divide="ignore", invalid="ignore"):
         values = np.log(lam_max) / (2 * seconds)
+    # Seeds on land or off the velocity grid have no defined FTLE.
+    values = np.where(field.is_water(X0, Y0), values, np.nan)
 
     return xr.DataArray(
         values,

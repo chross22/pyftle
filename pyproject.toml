@@ -4,14 +4,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pyftle"
-version = "0.1.0"
-description = "Finite-time Lyapunov exponent fields and Lagrangian coherent structures from gridded ocean velocities"
+version = "0.2.0"
+description = "Finite-time Lyapunov exponents (FTLE) and Lagrangian coherent structures (LCS) from gridded ocean velocities"
 readme = "README.md"
 license = "MIT"
 authors = [
   { name = "Camille Ross", email = "camille.ross@maine.edu" },
 ]
 requires-python = ">=3.10"
+keywords = [
+  "ftle", "lyapunov exponent", "lagrangian coherent structures", "lcs",
+  "oceanography", "ocean currents", "particle tracking", "xarray",
+  "copernicus marine",
+]
 dependencies = [
   "xarray>=2023.1",
   "numpy>=1.24",
@@ -20,7 +25,10 @@ dependencies = [
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Scientific/Engineering :: Physics",
   "Topic :: Scientific/Engineering :: Oceanography",
 ]
 
@@ -29,6 +37,8 @@ dev = ["pytest>=7"]
 
 [project.urls]
 Repository = "https://github.com/chross22/pyftle"
+Documentation = "https://github.com/chross22/pyftle/tree/main/docs"
+Changelog = "https://github.com/chross22/pyftle/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyftle"]
